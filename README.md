@@ -44,25 +44,28 @@ One-click scorecards sliced by Region, Country, State/Province, or Channel. Ever
 
 ## Architecture
 
-┌─────────────────────────────────────────────────────┐
-│ Next.js 14 App Router · Vercel Edge Network │
-├─────────────────┬───────────────────────────────────┤
-│ sql.js (WASM) │ Claude API (server-side route) │
-│ SQLite in │ · NL-to-SQL generation │
-│ browser │ · Benchmark-aware narrative │
-│ │ · Context-aware suggestions │
-├─────────────────┴───────────────────────────────────┤
-│ cc_mart.db — Star Schema Data Mart │
-│ 116K interactions · 729 days · 16 global sites │
-│ │
-│ fact_interactions → dim_geography │
-│ → dim_agent │
-│ → dim_channel │
-│ → dim_date │
-│ → dim_queue │
-│ │
-│ v_kpi_by_geo_date (pre-aggregated KPI view) │
-└─────────────────────────────────────────────────────┘
+**Frontend:** Next.js 14 App Router deployed on Vercel Edge Network
+
+**Data Layer:** sql.js (SQLite via WebAssembly) — the entire database runs in the browser as a static asset. Zero database hosting required.
+
+**AI Layer:** Anthropic Claude via a server-side Next.js API route — API key never exposed to the client.
+
+| Component   | Technology                                               |
+| ----------- | -------------------------------------------------------- |
+| NL-to-SQL   | Claude Sonnet with semantic layer + 10 few-shot examples |
+| Narrative   | Benchmark-aware executive interpretation                 |
+| Suggestions | Context-aware follow-up question generation              |
+
+**Data Mart Schema:**
+fact_interactions (116K rows · 729 days)
+├── dim_geography (16 sites · 4 regions)
+├── dim_agent (192 agents)
+├── dim_channel (6 channels)
+├── dim_date (729 days)
+└── dim_queue (6 queues)
+v_kpi_by_geo_date (pre-aggregated KPI view)
+
+**Why a semantic layer?** Raw schema prompting yields ~20% SQL accuracy. Adding a metric catalog with KPI definitions, benchmark thresholds, and few-shot examples pushes accuracy to ~95%.
 
 ### GenBI Design Decisions
 
