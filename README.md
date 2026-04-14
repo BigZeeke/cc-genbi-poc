@@ -1,4 +1,4 @@
-# CC GenBI — Contact Center Intelligence Platform
+# GenBI — Contact Center Intelligence Platform
 
 > **Live Demo → [cc-genbi-poc.vercel.app](https://cc-genbi-poc.vercel.app)**
 
