@@ -10,7 +10,7 @@ A generative BI platform for global contact center analytics. Ask questions in p
 
 ### Command Dashboard
 
-Real-time KPI scorecards across all 15 contact center metrics with color-coded benchmark indicators. Four pre-built charts track FCR & SLA trends, CSAT by region, AHT over time, and FCR by region.
+KPI scorecards with color-coded benchmark indicators.
 
 ### AI Analyst
 
@@ -32,13 +32,12 @@ One-click scorecards sliced by Region, Country, State/Province, or Channel. Ever
 
 ## Metrics Covered
 
-| Category       | Metrics                                                                    |
-| -------------- | -------------------------------------------------------------------------- |
-| **Efficiency** | AHT, ACW, ASA, Hold Time, Occupancy Rate                                   |
-| **Quality**    | FCR, Transfer Rate, Escalation Rate, QA Score, Repeat Contact Rate         |
-| **Customer**   | CSAT, NPS, CES, Sentiment Score, Abandonment Rate                          |
-| **Operations** | Service Level (SLA %), Contact Volume, Cost per Contact, Agent Utilization |
-| **Workforce**  | Schedule Adherence, Shrinkage, Agent Tenure Distribution                   |
+| Category | Metrics |
+|---|---|
+| **Efficiency** | AHT, Occupancy Rate, Schedule Adherence |
+| **Quality** | FCR, Transfer Rate, Repeat Contact Rate, QA Score |
+| **Customer** | CSAT, NPS, CES, Sentiment Score, Abandonment Rate |
+| **Operations** | Service Level (SLA %), Total Contacts, Cost per Contact |
 
 ---
 
