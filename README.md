@@ -64,13 +64,13 @@ fact_interactions (116K rows · 729 days)
 └── dim_queue (6 queues)
 v_kpi_by_geo_date (pre-aggregated KPI view)
 
-**Why a semantic layer?** Raw schema prompting yields ~20% SQL accuracy. Adding a metric catalog with KPI definitions, benchmark thresholds, and few-shot examples pushes accuracy to ~95%.
+**Why a semantic layer?** A metric catalog with KPI definitions, benchmark thresholds, and few-shot examples gives the model the context it needs to write the right SQL.
 
 ---
 
 ### GenBI Design Decisions
 
-**Semantic Layer** — A metric catalog with 15 KPI definitions, benchmark thresholds, and 10 few-shot SQL examples is injected into the Claude system prompt. This is what separates accurate SQL generation from hallucination — raw schema prompting yields ~20% accuracy; semantic layer prompting yields ~95%.
+**Semantic Layer** — A metric catalog with 15 KPI definitions, benchmark thresholds, and 10 few-shot SQL examples is injected into the Claude system prompt, so each KPI is calculated the same way every time.
 
 **SQL Transparency** — Every AI-generated query is inspectable via the "Generated SQL" panel. Trust is built by showing the work.
 
