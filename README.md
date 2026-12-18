@@ -2,7 +2,7 @@
 
 > **Live Demo → [cc-genbi-poc.vercel.app](https://cc-genbi-poc.vercel.app)**
 
-A generative BI platform for global contact center analytics. Ask questions in plain English, get AI-interpreted results, and drill into 20+ KPIs across 16 sites and 4 regions — all powered by a self-contained SQLite data mart running in the browser.
+A generative BI platform for global contact center analytics. Ask questions in plain English, get AI-interpreted results, and drill into 15 KPIs across 16 sites and 4 regions — all powered by a self-contained SQLite data mart running in the browser.
 
 ---
 
@@ -10,7 +10,7 @@ A generative BI platform for global contact center analytics. Ask questions in p
 
 ### Command Dashboard
 
-Real-time KPI scorecards across all 20+ contact center metrics with color-coded benchmark indicators. Four pre-built charts track FCR & SLA trends, CSAT by region, AHT over time, and FCR by region.
+Real-time KPI scorecards across all 15 contact center metrics with color-coded benchmark indicators. Four pre-built charts track FCR & SLA trends, CSAT by region, AHT over time, and FCR by region.
 
 ### AI Analyst
 
