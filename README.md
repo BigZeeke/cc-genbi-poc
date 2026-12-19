@@ -131,6 +131,10 @@ node seed.mjs
 npm run dev
 ```
 
+### Rate limits
+
+`/api/ai` allows 30 AI calls an hour per visitor and 300 a day for the whole site (a question makes up to 3 calls). Counts are kept in Upstash Redis, which Vercel provides as `KV_REST_API_URL` and `KV_REST_API_TOKEN`. If Redis is unavailable the endpoint returns 503 and does not call the AI, including in local development, so add both variables to `.env.local` (for example with `vercel env pull .env.local`). The limits live in `lib/ai-limits.ts`.
+
 ---
 
 ## About

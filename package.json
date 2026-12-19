@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.88.0",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "better-sqlite3": "^12.9.0",
     "framer-motion": "^12.38.0",
     "lucide-react": "^1.8.0",

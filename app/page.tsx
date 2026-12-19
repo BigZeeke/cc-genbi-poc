@@ -1,7 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getDB, runQuery, formatValue } from '@/lib/db';
+import { requestAi } from '@/lib/ai-client';
+import { fitRowsToByteLimit } from '@/lib/fit-rows';
+import { MAX_QUESTION_LENGTH, MAX_RESULT_ROWS, MAX_RESULTS_BYTES } from '@/lib/ai-limits';
 import type { Database } from 'sql.js';
 import { METRIC_CATALOG, SUGGESTED_QUESTIONS } from '@/lib/schema';
 import {
@@ -222,38 +225,53 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
     return [];
   }, [db, mode, sliceDim]);
 
+  // A ref, not just aiLoading: state updates after a render, so two fast clicks
+  // could both pass an aiLoading check.
+  const aiRequestRunning = useRef(false);
+
   const handleAIQuery = useCallback(async (q: string) => {
-    if (!db || !q.trim()) return;
-    setAiLoading(true); setQueryError(''); setQueryResults(null);
-    setNarrative(''); setGeneratedSQL(''); setSqlVisible(false);
+    if (!db || !q.trim() || aiRequestRunning.current) return;
+    aiRequestRunning.current = true;
+    // Earlier results stay on screen until a new query succeeds, so a blocked
+    // request (rate limit, outage) doesn't wipe what the user already has.
+    setAiLoading(true); setQueryError('');
     try {
-      const sqlRes = await fetch('/api/ai', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, mode: 'sql' }),
-      });
-      const { sql, error: sqlErr } = await sqlRes.json();
-      if (sqlErr) throw new Error(sqlErr);
-      setGeneratedSQL(sql);
+      const { sql } = await requestAi<{ sql: string }>({ question: q, mode: 'sql' });
       const results = runQuery(db, sql);
+      setGeneratedSQL(sql); setSqlVisible(false);
       setQueryResults(results);
-      const narRes = await fetch('/api/ai', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, mode: 'narrative', results: results.rows }),
-      });
-      const { narrative: nar } = await narRes.json();
-      setNarrative(nar);
-      const sugRes = await fetch('/api/ai', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, mode: 'suggestions' }),
-      });
-      const { suggestions: sugs } = await sugRes.json();
-      if (sugs?.length) setSuggestions(sugs);
+      setNarrative('');
+
+      const rowsForNarrative = fitRowsToByteLimit(results.rows, MAX_RESULT_ROWS, MAX_RESULTS_BYTES);
+      if (rowsForNarrative.length > 0) {
+        const { narrative: nar } = await requestAi<{ narrative: string }>({
+          question: q, mode: 'narrative', results: rowsForNarrative,
+        });
+        setNarrative(nar);
+      }
+      // The answer is already complete, so a failed suggestions call keeps the
+      // current suggestions and stays silent.
+      try {
+        const { suggestions: sugs } = await requestAi<{ suggestions: string[] }>({
+          question: q, mode: 'suggestions',
+        });
+        if (sugs?.length) setSuggestions(sugs);
+      } catch {
+        // Intentionally ignored.
+      }
     } catch(err) {
       setQueryError(err instanceof Error ? err.message : 'Query failed');
     } finally {
+      aiRequestRunning.current = false;
       setAiLoading(false);
     }
   }, [db]);
+
+  const askSuggestedQuestion = (suggestion: string) => {
+    if (aiRequestRunning.current) return;
+    setQuestion(suggestion);
+    handleAIQuery(suggestion);
+  };
 
   if (dbLoading) return (
     <div style={{
@@ -568,6 +586,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
                   }}
                   placeholder="Ask a question... e.g. Which region has the highest FCR rate?"
                   value={question}
+                  maxLength={MAX_QUESTION_LENGTH}
                   onChange={e => setQuestion(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleAIQuery(question)}
                 />
@@ -594,7 +613,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
                     alignSelf: 'center', marginRight: 4 }}>Try:</span>
                   {suggestions.map((s, i) => (
                     <button key={i}
-                      onClick={() => { setQuestion(s); handleAIQuery(s); }}
+                      onClick={() => askSuggestedQuestion(s)}
                       style={{
                         padding: '5px 12px', background: C.bgElevated,
                         border: `1px solid ${C.border}`, borderRadius: 20,
@@ -717,11 +736,14 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
                   </span>
                   {suggestions.map((s, i) => (
                     <button key={i}
-                      onClick={() => { setQuestion(s); handleAIQuery(s); }}
+                      onClick={() => askSuggestedQuestion(s)}
+                      disabled={aiLoading}
                       style={{
                         padding: '5px 12px', background: C.bgElevated,
                         border: `1px solid ${C.border}`, borderRadius: 20,
-                        fontSize: 12, color: C.textMuted, cursor: 'pointer',
+                        fontSize: 12, color: C.textMuted,
+                        cursor: aiLoading ? 'not-allowed' : 'pointer',
+                        opacity: aiLoading ? 0.5 : 1,
                         fontFamily: FONT_BODY,
                       }}>
                       {s}
