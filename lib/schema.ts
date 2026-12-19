@@ -203,6 +203,7 @@ VIEW: v_kpi_by_geo_date (pre-aggregated daily KPIs by geography and channel)
   avg_occupancy, avg_adherence, total_cost_usd, cost_per_contact
 
 DATE RANGE: 2024-01-01 to 2025-12-31
+The data ends on 2025-12-31. Treat "this year", "latest" and "current" as 2025 (year = 2025), and "last year" as 2024, not the real calendar date.
 
 METRIC DEFINITIONS:
 ${Object.entries(METRIC_CATALOG).map(([k,v]) => `- ${v.label} (${k}, ${v.unit}): ${v.description}. Formula: ${v.formula}`).join('\n')}
@@ -216,19 +217,20 @@ SQL RULES:
 6. Use full_date for date filtering, not date_key
 7. Round all decimal results to 1-2 decimal places
 8. Never use DROP, DELETE, UPDATE, INSERT, or any DDL/DML — SELECT only
+9. When ranking or filtering on a metric (ORDER BY, HAVING, WHERE), use the unrounded value and round only in the SELECT list
 `;
 
 export const SUGGESTED_QUESTIONS = [
   'Which region has the highest FCR rate this year?',
   'Show me AHT trends by month for 2025',
   'Compare CSAT scores across all channels',
-  'Which sites have abandonment rates above 10%?',
+  'Which sites have abandonment rates above 8%?',
   'What is the cost per contact by country?',
   'Show agent occupancy by region for Q4 2025',
   'Which queue has the lowest SLA compliance?',
   'Compare NPS scores between APAC and EMEA',
   'What are the top 5 sites by total contact volume?',
-  'Show sentiment trends by channel type',
+  'Show quarterly sentiment trends by channel type',
   'Which agent tenure band has the best QA scores?',
   'What is the escalation rate by skill group?',
 ];

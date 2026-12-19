@@ -294,3 +294,131 @@ describe('POST /api/ai: generated SQL', () => {
     expect(await response.json()).toEqual({ sql: 'SELECT 1;' });
   });
 });
+
+// ── Model settings, answer reading and AI failures ────────────────────────────
+// Only narrative requests may carry results.
+const bodyFor = (mode: string) => (mode === 'narrative' ? { mode, question: 'x', results: [] } : { mode, question: 'x' });
+const thinkingBlock = { type: 'thinking', thinking: '', signature: 'sig' };
+
+describe('POST /api/ai: model requests', () => {
+  it.each([
+    ['sql', { maxTokens: 4096, thinking: { type: 'adaptive' }, effort: 'medium' }],
+    ['narrative', { maxTokens: 1024, thinking: { type: 'between_tools' }, effort: 'low' }],
+    ['suggestions', { maxTokens: 512, thinking: { type: 'between_tools' }, effort: 'low' }],
+  ])('sends the %s settings and no sampling parameters', async (mode, expected) => {
+    await POST(makeRequest(bodyFor(mode)));
+    const request = mocks.createMessage.mock.calls[0][0];
+    expect(request).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      max_tokens: expected.maxTokens,
+      thinking: expected.thinking,
+      output_config: { effort: expected.effort },
+    });
+    for (const key of ['temperature', 'top_p', 'top_k']) expect(request).not.toHaveProperty(key);
+  });
+});
+
+describe('POST /api/ai: reading the answer', () => {
+  it.each([
+    ['sql', 'SELECT 1', { sql: 'SELECT 1' }],
+    ['narrative', 'Looks fine.', { narrative: 'Looks fine.' }],
+    ['suggestions', '["a","b","c"]', { suggestions: ['a', 'b', 'c'] }],
+  ])('reads the %s text after a thinking block', async (mode, text, expected) => {
+    mocks.createMessage.mockResolvedValue({ stop_reason: 'end_turn', content: [thinkingBlock, { type: 'text', text }] });
+    const response = await POST(makeRequest(bodyFor(mode)));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(expected);
+  });
+
+  it.each(['sql', 'narrative', 'suggestions'])('returns a friendly error for %s when there is no text', async mode => {
+    mocks.createMessage.mockResolvedValue({ stop_reason: 'end_turn', content: [thinkingBlock] });
+    const response = await POST(makeRequest(bodyFor(mode)));
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toMatch(/didn't return an answer/);
+  });
+
+  it('never returns or checks cut-off SQL', async () => {
+    mocks.createMessage.mockResolvedValue({
+      stop_reason: 'max_tokens',
+      content: [{ type: 'text', text: 'SELECT * FROM fact_interactions' }],
+    });
+    const response = await POST(makeRequest({ mode: 'sql', question: 'x' }));
+    const body = await response.json();
+    expect(response.status).toBe(502);
+    expect(body.sql).toBeUndefined();
+    expect(body.error).toMatch(/ran out of room/);
+    expect(JSON.stringify(body)).not.toContain('fact_interactions');
+  });
+
+  it('returns a friendly message for a refusal', async () => {
+    mocks.createMessage.mockResolvedValue({ stop_reason: 'refusal', content: [] });
+    const response = await POST(makeRequest({ mode: 'sql', question: 'x' }));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toMatch(/can't help with that question/);
+  });
+});
+
+class FakeSdkError extends Error {
+  constructor(
+    readonly status: number | undefined,
+    readonly type: string | null,
+    readonly error: unknown,
+    message = 'sensitive upstream text',
+  ) { super(message); this.name = 'FakeSdkError'; }
+}
+const apiBody = (type: string) => ({ type: 'error', error: { type, message: 'sensitive upstream text' } });
+
+describe('POST /api/ai: AI failures', () => {
+  it.each([
+    [404, 'not_found_error', 502, /isn't set up correctly/],
+    [400, 'invalid_request_error', 502, /isn't set up correctly/],
+    [401, 'authentication_error', 502, /isn't set up correctly/],
+    [429, 'rate_limit_error', 503, /busy/],
+    [500, 'api_error', 503, /didn't respond/],
+    [529, 'overloaded_error', 503, /didn't respond/],
+  ])('maps a %i %s to %i with a clear message', async (upstream, type, status, message) => {
+    mocks.createMessage.mockRejectedValue(new FakeSdkError(upstream, type, apiBody(type)));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await POST(makeRequest({ mode: 'sql', question: 'secret question' }));
+    expect(response.status).toBe(status);
+    const body = await response.json();
+    expect(body.error).toMatch(message);
+    expect(body.error).not.toMatch(/Internal server error|sensitive/);
+    expect(spy).toHaveBeenCalledWith('AI request failed', { mode: 'sql', errorType: type, status: upstream });
+    expect(JSON.stringify(spy.mock.calls)).not.toMatch(/secret question|sensitive/);
+  });
+
+  it('handles a timeout, which has no status and a null type', async () => {
+    // A one-letter class name copies what minifying does.
+    mocks.createMessage.mockRejectedValue(new (class t extends FakeSdkError {})(undefined, null, undefined));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await POST(makeRequest({ mode: 'narrative', question: 'x', results: [] }));
+    expect(response.status).toBe(503);
+    expect(spy).toHaveBeenCalledWith('AI request failed', {
+      mode: 'narrative', errorType: 'connection_error', status: undefined,
+    });
+  });
+
+  it('handles an unexpected error without saying Internal server error', async () => {
+    mocks.createMessage.mockRejectedValue(new Error('sensitive upstream text'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await POST(makeRequest({ mode: 'suggestions', question: 'x' }));
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toMatch(/Something went wrong/);
+    expect(spy).toHaveBeenCalledWith('AI request failed', { mode: 'suggestions', errorType: 'unexpected_error', status: undefined });
+  });
+
+  it('returns the "didn\'t return an answer" message for a blank narrative, not an empty 200', async () => {
+    mocks.createMessage.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '   \n ' }] });
+    const response = await POST(makeRequest({ mode: 'narrative', question: 'x', results: [{ a: 1 }] }));
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toMatch(/didn't return an answer/);
+  });
+
+  it('keeps the SQL check: unsafe SQL after a thinking block is still a 422', async () => {
+    mocks.createMessage.mockResolvedValue({
+      stop_reason: 'end_turn', content: [thinkingBlock, { type: 'text', text: 'DROP TABLE fact_interactions' }],
+    });
+    expect((await POST(makeRequest({ mode: 'sql', question: 'x' }))).status).toBe(422);
+  });
+});
