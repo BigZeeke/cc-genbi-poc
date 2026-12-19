@@ -154,7 +154,7 @@ db.exec(`
     ROUND(100.0*SUM(f.transferred_flag)/COUNT(*),1) AS transfer_pct,
     ROUND(100.0*SUM(f.escalated_flag)/COUNT(*),1) AS escalation_pct,
     ROUND(AVG(f.csat_score),2)                    AS avg_csat,
-    ROUND(AVG(f.nps_score),1)                     AS avg_nps,
+    ROUND(100.0 * (SUM(CASE WHEN f.nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN f.nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(f.nps_score), 1) AS nps,
     ROUND(AVG(f.ces_score),2)                     AS avg_ces,
     ROUND(AVG(f.qa_score),1)                      AS avg_qa,
     ROUND(AVG(f.sentiment_score),3)               AS avg_sentiment,
@@ -356,7 +356,8 @@ for (const dk of dateKeys) {
 
     const csatBase= 3.9 * p.csat;
     const csat    = aband ? null : clamp(+(rand(-0.4,0.4)+csatBase).toFixed(1),1,5);
-    const nps     = aband ? null : randInt(0,10);
+    // Tied to CSAT with a single random() call, so no other column's draws shift.
+    const nps     = aband ? null : clamp(Math.round(8 + 5*(csat - 3.84) + (random() - 0.5)*9), 0, 10);
     const ces     = aband ? null : clamp(+(rand(3,6.5)*p.csat).toFixed(1),1,7);
     const qa      = clamp(+(rand(70,98)*p.fcr).toFixed(1),0,100);
     const sent    = clamp(+(rand(-0.3,0.8)*p.csat-0.1).toFixed(3),-1,1);

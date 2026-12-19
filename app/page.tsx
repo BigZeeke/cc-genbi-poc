@@ -3,21 +3,24 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getDB, runQuery, formatValue } from '@/lib/db';
 import type { Database } from 'sql.js';
-import { SUGGESTED_QUESTIONS } from '@/lib/schema';
+import { METRIC_CATALOG, SUGGESTED_QUESTIONS } from '@/lib/schema';
+import {
+  buildDashboardKpiQuery, buildTrendQuery, buildRegionQuery, buildDrillQuery,
+  type SliceDimension,
+} from '@/lib/kpi-queries';
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis,
   Tooltip, ResponsiveContainer, CartesianGrid, Legend
 } from 'recharts';
 
 type Mode = 'dashboard' | 'ai' | 'drill';
-type SliceDimension = 'region' | 'country' | 'state_province' | 'channel_name';
 
 interface KPIData {
   total_contacts: number;
   avg_aht_sec: number;
   fcr_pct: number;
   avg_csat: number;
-  avg_nps: number;
+  nps: number;
   sla_pct: number;
   abandonment_pct: number;
   avg_occupancy: number;
@@ -166,21 +169,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
   const kpis = useMemo<Partial<KPIData>>(() => {
     if (!db) return {};
     try {
-      const { rows } = runQuery(db, `
-        SELECT SUM(total_contacts) AS total_contacts,
-          ROUND(AVG(avg_aht_sec),1) AS avg_aht_sec,
-          ROUND(AVG(fcr_pct),1) AS fcr_pct,
-          ROUND(AVG(avg_csat),2) AS avg_csat,
-          ROUND(AVG(avg_nps),1) AS avg_nps,
-          ROUND(AVG(sla_pct),1) AS sla_pct,
-          ROUND(AVG(abandonment_pct),1) AS abandonment_pct,
-          ROUND(AVG(avg_occupancy),1) AS avg_occupancy,
-          ROUND(AVG(cost_per_contact),2) AS cost_per_contact,
-          ROUND(AVG(avg_qa),1) AS avg_qa,
-          ROUND(AVG(avg_sentiment),3) AS avg_sentiment,
-          ROUND(AVG(transfer_pct),1) AS transfer_pct
-        FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
-      `);
+      const { rows } = runQuery(db, buildDashboardKpiQuery());
       if (rows[0]) return rows[0] as Partial<KPIData>;
     } catch(e) { console.error(e); }
     return {};
@@ -209,15 +198,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
   const trendData = useMemo<TrendRow[]>(() => {
     if (!db) return [];
     try {
-      const { rows } = runQuery(db, `
-        SELECT month_name, month,
-          ROUND(AVG(fcr_pct),1) AS fcr,
-          ROUND(AVG(avg_csat),2) AS csat,
-          ROUND(AVG(sla_pct),1) AS sla,
-          ROUND(AVG(avg_aht_sec/60.0),1) AS aht_min
-        FROM v_kpi_by_geo_date WHERE year=2025
-        GROUP BY month, month_name ORDER BY month
-      `);
+      const { rows } = runQuery(db, buildTrendQuery());
       return rows as unknown as TrendRow[];
     } catch(e) { console.error(e); }
     return [];
@@ -226,16 +207,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
   const regionData = useMemo<RegionRow[]>(() => {
     if (!db) return [];
     try {
-      const { rows } = runQuery(db, `
-        SELECT region,
-          ROUND(AVG(fcr_pct),1) AS fcr,
-          ROUND(AVG(avg_csat),2) AS csat,
-          ROUND(AVG(abandonment_pct),1) AS abandonment,
-          ROUND(AVG(cost_per_contact),2) AS cost,
-          SUM(total_contacts) AS volume
-        FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
-        GROUP BY region ORDER BY volume DESC
-      `);
+      const { rows } = runQuery(db, buildRegionQuery());
       return rows as unknown as RegionRow[];
     } catch(e) { console.error(e); }
     return [];
@@ -244,21 +216,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
   const drillData = useMemo<DrillRow[]>(() => {
     if (!db || mode !== 'drill') return [];
     try {
-      const { rows } = runQuery(db, `
-        SELECT ${sliceDim} AS dimension,
-          SUM(total_contacts) AS volume,
-          ROUND(AVG(fcr_pct),1) AS fcr,
-          ROUND(AVG(avg_csat),2) AS csat,
-          ROUND(AVG(avg_aht_sec),0) AS aht_sec,
-          ROUND(AVG(sla_pct),1) AS sla,
-          ROUND(AVG(abandonment_pct),1) AS abandonment,
-          ROUND(AVG(avg_occupancy),1) AS occupancy,
-          ROUND(AVG(cost_per_contact),2) AS cost,
-          ROUND(AVG(avg_qa),1) AS qa,
-          ROUND(AVG(avg_nps),1) AS nps
-        FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
-        GROUP BY ${sliceDim} ORDER BY volume DESC
-      `);
+      const { rows } = runQuery(db, buildDrillQuery(sliceDim));
       return rows as unknown as DrillRow[];
     } catch(e) { console.error(e); }
     return [];
@@ -435,7 +393,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
                 { label: 'Total Contacts',   value: kpis.total_contacts?.toLocaleString() ?? '—', unit: 'contacts',  accent: C.accent },
                 { label: 'First Call Res.',  value: `${kpis.fcr_pct ?? '—'}%`,                    unit: 'FCR rate',  accent: Number(kpis.fcr_pct) >= 80 ? C.good : Number(kpis.fcr_pct) >= 70 ? C.warning : C.critical },
                 { label: 'CSAT Score',       value: `${kpis.avg_csat ?? '—'}`,                    unit: '/ 5.0 scale', accent: Number(kpis.avg_csat) >= 4.2 ? C.good : Number(kpis.avg_csat) >= 3.8 ? C.warning : C.critical },
-                { label: 'NPS Score',        value: `${kpis.avg_nps ?? '—'}`,                     unit: '/ 10 scale', accent: Number(kpis.avg_nps) >= 7.5 ? C.good : Number(kpis.avg_nps) >= 6 ? C.warning : C.critical },
+                { label: 'NPS Score',        value: `${kpis.nps ?? '—'}`,                         unit: '-100 to 100', accent: Number(kpis.nps) >= METRIC_CATALOG.nps.benchmark.good ? C.good : Number(kpis.nps) >= METRIC_CATALOG.nps.benchmark.warning ? C.warning : C.critical },
                 { label: 'Avg Handle Time',  value: `${Math.round((kpis.avg_aht_sec ?? 0)/60)}m`, unit: 'minutes avg', accent: C.warning },
                 { label: 'Service Level',    value: `${kpis.sla_pct ?? '—'}%`,                    unit: 'SLA met',   accent: Number(kpis.sla_pct) >= 85 ? C.good : C.warning },
                 { label: 'Abandonment',      value: `${kpis.abandonment_pct ?? '—'}%`,            unit: 'abandon rate', accent: Number(kpis.abandonment_pct) <= 5 ? C.good : Number(kpis.abandonment_pct) <= 8 ? C.warning : C.critical },

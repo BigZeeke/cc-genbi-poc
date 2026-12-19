@@ -28,10 +28,15 @@ export const METRIC_CATALOG = {
   },
   nps: {
     label: 'Net Promoter Score',
-    unit: 'score',
-    formula: 'ROUND(AVG(nps_score), 1)',
-    benchmark: { good: 7.5, warning: 6.0, critical: 5.0 },
-    description: 'Likelihood of customers to recommend; 9-10 promoters, 0-6 detractors',
+    unit: '-100 to 100',
+    formula:
+      'ROUND(100.0 * (SUM(CASE WHEN nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(nps_score), 1)',
+    // Bain's scale: above 0 is good, above 20 is favorable.
+    // https://www.qualtrics.com/uk/experience-management/customer/good-net-promoter-score/
+    // Our colors: green at 20 or more, amber from 0 to 19.9, red below 0.
+    benchmark: { good: 20, warning: 0, critical: 0 },
+    description:
+      'Percentage of promoters (ratings 9-10) minus percentage of detractors (ratings 0-6) among rated contacts; contacts with no rating are excluded',
   },
   ces: {
     label: 'Customer Effort Score',
@@ -137,7 +142,7 @@ TABLE: fact_interactions (grain = one customer contact)
   abandoned_flag   INTEGER  -- 1 if customer hung up before reaching agent
   repeat_contact   INTEGER  -- 1 if customer called again within 7 days
   csat_score       REAL     -- customer satisfaction 1.0-5.0 (NULL if abandoned)
-  nps_score        INTEGER  -- net promoter score 0-10 (NULL if abandoned)
+  nps_score        INTEGER  -- likelihood-to-recommend rating 0-10 (NULL if abandoned); NOT an NPS value, see the nps metric
   ces_score        REAL     -- customer effort score 1.0-7.0 (NULL if abandoned)
   qa_score         REAL     -- quality assurance score 0-100
   sentiment_score  REAL     -- AI sentiment -1.0 to 1.0
@@ -194,19 +199,19 @@ VIEW: v_kpi_by_geo_date (pre-aggregated daily KPIs by geography and channel)
   country, region, state_province, site_name, channel_name
   total_contacts, avg_aht_sec, avg_wait_sec, avg_hold_sec, avg_acw_sec
   fcr_pct, sla_pct, abandonment_pct, transfer_pct, escalation_pct
-  avg_csat, avg_nps, avg_ces, avg_qa, avg_sentiment
+  avg_csat, nps, avg_ces, avg_qa, avg_sentiment
   avg_occupancy, avg_adherence, total_cost_usd, cost_per_contact
 
 DATE RANGE: 2024-01-01 to 2025-12-31
 
 METRIC DEFINITIONS:
-${Object.entries(METRIC_CATALOG).map(([k,v]) => `- ${v.label} (${k}): ${v.description}`).join('\n')}
+${Object.entries(METRIC_CATALOG).map(([k,v]) => `- ${v.label} (${k}, ${v.unit}): ${v.description}. Formula: ${v.formula}`).join('\n')}
 
 SQL RULES:
 1. Always return SQLite-compatible SQL only — no markdown, no explanation, just the SQL query
-2. Prefer the v_kpi_by_geo_date view for aggregated questions; use fact_interactions for granular analysis
+2. Use fact_interactions (joined to the dimensions) whenever you combine days, sites, regions, or channels. Never average, sum, or re-aggregate columns of v_kpi_by_geo_date, because they are already rounded averages. Use the view only to read a single row's own values.
 3. Always LIMIT results to 50 rows maximum unless the user specifies otherwise
-4. For percentage metrics, already computed in the view (fcr_pct, sla_pct, etc.)
+4. Compute each metric with its formula from METRIC DEFINITIONS, applied to fact_interactions columns
 5. When filtering by region use: 'North America', 'EMEA', 'APAC', 'LATAM'
 6. Use full_date for date filtering, not date_key
 7. Round all decimal results to 1-2 decimal places
