@@ -61,6 +61,11 @@ describe('browser snippet', () => {
     expect(logs).toContain(`Done: ${QUESTIONS.length} of ${QUESTIONS.length} answered.`);
   });
 
+  it('tells the user how to save the output if no file appears', async () => {
+    const { logs } = await runSnippet(ok);
+    expect(logs.at(-1)).toBe('If no file appeared, right-click in the Console and choose "Save as" to save this output.');
+  });
+
   it('lists responses that are not 200', async () => {
     const { logs } = await runSnippet(index => (index === 1
       ? { status: 422, body: { error: 'Unsafe query.' } }

@@ -1,0 +1,156 @@
+[
+  {
+    "id": "S01",
+    "question": "Which region has the highest FCR rate this year?",
+    "sql": "SELECT g.region,\n       ROUND(100.0 * SUM(f.fcr_flag) / COUNT(*), 1) AS fcr\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025\nGROUP BY g.region\nORDER BY 100.0 * SUM(f.fcr_flag) / COUNT(*) DESC\nLIMIT 1",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S02",
+    "question": "Show me AHT trends by month for 2025",
+    "sql": "SELECT d.month, d.month_name, ROUND(AVG(f.talk_time_sec + f.hold_time_sec + f.acw_time_sec), 1) AS aht_sec\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.full_date >= '2025-01-01' AND d.full_date <= '2025-12-31'\nGROUP BY d.month, d.month_name\nORDER BY d.month\nLIMIT 50",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S03",
+    "question": "Compare CSAT scores across all channels",
+    "sql": "SELECT c.channel_name,\n       ROUND(AVG(f.csat_score), 2) AS csat,\n       COUNT(*) AS total_contacts\nFROM fact_interactions f\nJOIN dim_channel c ON f.channel_key = c.channel_key\nGROUP BY c.channel_name\nORDER BY AVG(f.csat_score) DESC\nLIMIT 50",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S04",
+    "question": "Which sites have abandonment rates above 8%?",
+    "sql": "SELECT g.site_name, ROUND(100.0 * SUM(f.abandoned_flag) / COUNT(*), 1) AS abandonment_rate\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nGROUP BY g.site_name\nHAVING 100.0 * SUM(f.abandoned_flag) / COUNT(*) > 8\nORDER BY 100.0 * SUM(f.abandoned_flag) / COUNT(*) DESC\nLIMIT 50",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S05",
+    "question": "What is the cost per contact by country?",
+    "sql": "SELECT g.country, ROUND(AVG(f.cost_usd), 2) AS cost_per_contact\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nGROUP BY g.country\nORDER BY AVG(f.cost_usd) DESC\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S06",
+    "question": "Show agent occupancy by region for Q4 2025",
+    "sql": "SELECT g.region, ROUND(AVG(f.occupancy_pct), 1) AS occupancy\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.full_date >= '2025-10-01' AND d.full_date <= '2025-12-31'\nGROUP BY g.region\nORDER BY AVG(f.occupancy_pct) DESC\nLIMIT 50",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S07",
+    "question": "Which queue has the lowest SLA compliance?",
+    "sql": "SELECT q.queue_name, ROUND(100.0 * SUM(f.sla_met_flag) / COUNT(*), 1) AS sla\nFROM fact_interactions f\nJOIN dim_queue q ON f.queue_key = q.queue_key\nGROUP BY q.queue_key, q.queue_name\nORDER BY 100.0 * SUM(f.sla_met_flag) / COUNT(*) ASC\nLIMIT 1",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S08",
+    "question": "Compare NPS scores between APAC and EMEA",
+    "sql": "SELECT g.region,\n       ROUND(100.0 * (SUM(CASE WHEN f.nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN f.nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(f.nps_score), 1) AS nps\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nWHERE g.region IN ('APAC', 'EMEA')\nGROUP BY g.region\nORDER BY 100.0 * (SUM(CASE WHEN f.nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN f.nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(f.nps_score) DESC\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S09",
+    "question": "What are the top 5 sites by total contact volume?",
+    "sql": "SELECT g.site_name, COUNT(*) AS total_contacts\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nGROUP BY g.site_name\nORDER BY COUNT(*) DESC\nLIMIT 5;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S10",
+    "question": "Show quarterly sentiment trends by channel type",
+    "sql": "SELECT d.year, d.quarter, c.channel_type, ROUND(AVG(f.sentiment_score), 3) AS sentiment, COUNT(*) AS total_contacts\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nJOIN dim_channel c ON f.channel_key = c.channel_key\nGROUP BY d.year, d.quarter, c.channel_type\nORDER BY d.year, d.quarter, c.channel_type\nLIMIT 50",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S11",
+    "question": "Which agent tenure band has the best QA scores?",
+    "sql": "SELECT a.tenure_band, ROUND(AVG(f.qa_score), 1) AS qa_score\nFROM fact_interactions f\nJOIN dim_agent a ON f.agent_key = a.agent_key\nGROUP BY a.tenure_band\nORDER BY AVG(f.qa_score) DESC\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "S12",
+    "question": "What is the escalation rate by skill group?",
+    "sql": "SELECT q.skill_group,\n       COUNT(*) AS total_contacts,\n       ROUND(100.0 * SUM(f.escalated_flag) / COUNT(*), 1) AS escalation_rate_pct\nFROM fact_interactions f\nJOIN dim_queue q ON f.queue_key = q.queue_key\nGROUP BY q.skill_group\nORDER BY 100.0 * SUM(f.escalated_flag) / COUNT(*) DESC\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X01",
+    "question": "How many contacts did we handle this year?",
+    "sql": "SELECT COUNT(*) AS total_contacts\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X02",
+    "question": "What is our overall NPS this year?",
+    "sql": "SELECT ROUND(100.0 * (SUM(CASE WHEN f.nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN f.nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(f.nps_score), 1) AS nps\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X03",
+    "question": "What is our overall first contact resolution rate this year?",
+    "sql": "SELECT ROUND(100.0 * SUM(f.fcr_flag) / COUNT(*), 1) AS fcr_pct\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X04",
+    "question": "What was the FCR rate between 2025-03-01 and 2025-05-31?",
+    "sql": "SELECT ROUND(100.0 * SUM(f.fcr_flag) / COUNT(*), 1) AS fcr\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.full_date BETWEEN '2025-03-01' AND '2025-05-31'\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X05",
+    "question": "What was the NPS by channel from 2024-07-01 to 2024-09-30?",
+    "sql": "SELECT c.channel_name,\n       ROUND(100.0 * (SUM(CASE WHEN f.nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN f.nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(f.nps_score), 1) AS nps\nFROM fact_interactions f\nJOIN dim_channel c ON f.channel_key = c.channel_key\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.full_date >= '2024-07-01' AND d.full_date <= '2024-09-30'\nGROUP BY c.channel_name\nORDER BY 100.0 * (SUM(CASE WHEN f.nps_score >= 9 THEN 1 ELSE 0 END) - SUM(CASE WHEN f.nps_score <= 6 THEN 1 ELSE 0 END)) / COUNT(f.nps_score) DESC\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X06",
+    "question": "What is the average handle time this year?",
+    "sql": "SELECT ROUND(AVG(f.talk_time_sec + f.hold_time_sec + f.acw_time_sec), 1) AS aht_sec\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X07",
+    "question": "What is the abandonment rate for the Voice channel this year?",
+    "sql": "SELECT ROUND(100.0 * SUM(f.abandoned_flag) / COUNT(*), 1) AS abandonment_pct\nFROM fact_interactions f\nJOIN dim_channel c ON f.channel_key = c.channel_key\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE c.channel_name = 'Voice'\n  AND d.year = 2025\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X08",
+    "question": "How many contacts did we have in the latest month?",
+    "sql": "SELECT COUNT(*) AS total_contacts\nFROM fact_interactions f\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025 AND d.month = 12\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X09",
+    "question": "Which country had the most contacts this year?",
+    "sql": "SELECT g.country, COUNT(*) AS total_contacts\nFROM fact_interactions f\nJOIN dim_geography g ON f.geo_key = g.geo_key\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE d.year = 2025\nGROUP BY g.country\nORDER BY COUNT(*) DESC\nLIMIT 1",
+    "status": 200,
+    "error": null
+  },
+  {
+    "id": "X10",
+    "question": "What was the average QA score in the Escalations queue last year?",
+    "sql": "SELECT ROUND(AVG(f.qa_score), 1) AS qa_score\nFROM fact_interactions f\nJOIN dim_queue q ON f.queue_key = q.queue_key\nJOIN dim_date d ON f.date_key = d.date_key\nWHERE q.queue_name = 'Escalations'\n  AND d.full_date >= '2024-01-01'\n  AND d.full_date <= '2024-12-31'\nLIMIT 50;",
+    "status": 200,
+    "error": null
+  }
+]

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { QUESTIONS } from './questions.mjs';
-import { cellsMatch, compareResults } from './score-lib.mjs';
+import { cellsMatch, compareAgainstAny } from './score-lib.mjs';
 
 const databasePath = fileURLToPath(new URL('../public/cc_mart.db', import.meta.url));
 
@@ -23,12 +23,20 @@ function preview(result) {
   return `${result.rows.length} rows: ${shown}${result.rows.length > 4 ? ' ...' : ''}`;
 }
 
+function expectedVersions(question) {
+  return [question.expectedSql, ...(question.alternativeSql ?? [])];
+}
+
 function checkExpected(database) {
   let problems = 0;
   for (const question of QUESTIONS) {
     const result = runQuery(database, question.expectedSql);
     const issues = [];
     if (result.rows.length === 0) issues.push('returned no rows');
+    for (const [index, sql] of (question.alternativeSql ?? []).entries()) {
+      const other = runQuery(database, sql);
+      if (other.rows.length !== result.rows.length) issues.push(`alternative ${index + 1} returned ${other.rows.length} rows, not ${result.rows.length}`);
+    }
     if (question.knownAnswer) {
       const known = { columns: [], rows: question.knownAnswer };
       const agrees = result.rows.length === known.rows.length
@@ -36,7 +44,8 @@ function checkExpected(database) {
       if (!agrees) issues.push(`differs from the known answer ${JSON.stringify(known.rows)}`);
     }
     problems += issues.length;
-    console.log(`${issues.length ? 'PROBLEM' : 'ok     '} ${question.id}  ${question.source.padEnd(6)} ${preview(result)}${issues.length ? `  <-- ${issues.join('; ')}` : ''}`);
+    const versions = question.alternativeSql ? ` (${expectedVersions(question).length} versions)` : '';
+    console.log(`${issues.length ? 'PROBLEM' : 'ok     '} ${question.id}  ${question.source.padEnd(6)} ${preview(result)}${versions}${issues.length ? `  <-- ${issues.join('; ')}` : ''}`);
   }
   console.log(`\n${QUESTIONS.length} hand-written queries ran; ${problems} problems.`);
   return problems === 0;
@@ -57,7 +66,9 @@ function score(database, generatedPath) {
     } else {
       try {
         generatedResult = runQuery(database, entry.sql);
-        const compared = compareResults(runQuery(database, question.expectedSql), generatedResult, question);
+        const compared = compareAgainstAny(
+          expectedVersions(question).map(sql => runQuery(database, sql)), generatedResult, question,
+        );
         outcome = { label: compared.pass ? 'PASS' : 'FAIL', reason: compared.reason };
       } catch (error) {
         outcome = { label: 'ERROR', reason: error instanceof Error ? error.message : String(error) };

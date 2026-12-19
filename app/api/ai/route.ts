@@ -3,6 +3,7 @@ import { AI_MAX_RETRIES, AI_MODE_SETTINGS, AI_MODEL, AI_REQUEST_TIMEOUT_MS } fro
 import { ANSWER_FAILURES, describeAiFailure, readModelText, type AnswerFailureReason } from '@/lib/ai-response';
 import type { AiMode } from '@/lib/request-validation';
 import { SCHEMA_CONTEXT } from '@/lib/schema';
+import { SUGGESTIONS_SYSTEM_PROMPT } from '@/lib/suggestions-prompt';
 import { getVisitorKey } from '@/lib/client-identity';
 import { checkAiRateLimits } from '@/lib/rate-limit';
 import { parseAiRequest } from '@/lib/request-validation';
@@ -136,10 +137,7 @@ Provide a 2-3 sentence analytical interpretation.`,
     if (mode === 'suggestions') {
       const answer = await askModel(
         'suggestions',
-        `You are a contact center analytics assistant.
-Suggest 3 short follow-up questions based on what the user just asked.
-Return ONLY a JSON array of 3 strings. No markdown, no explanation.
-Example: ["Question 1?", "Question 2?", "Question 3?"]`,
+        SUGGESTIONS_SYSTEM_PROMPT,
         `The user just asked: "${question}". Suggest 3 relevant follow-up questions.`,
       );
       if (!answer.ok) return answer.response;

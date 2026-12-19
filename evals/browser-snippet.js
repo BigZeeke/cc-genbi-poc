@@ -66,4 +66,5 @@
     console.log('Responses that were not 200:');
     for (const entry of failed) console.log(`  ${entry.id}: ${entry.status} ${entry.error}`);
   }
+  console.log('If no file appeared, right-click in the Console and choose "Save as" to save this output.');
 })();

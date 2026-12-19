@@ -12,31 +12,58 @@ function roundTo(value, places) {
   return Math.round(Number((value * scale).toPrecision(12))) / scale;
 }
 
-// Numbers are compared at the lower precision of the two, so 77.9 matches 77.87
-// but not 77.8. SQLite returns 77.0 as 77, so a whole number next to a decimal
-// is compared at one decimal.
+// Numbers are compared at the lower precision of the two columns, so 77.9 matches
+// 77.87 but not 77.8. Precision is set per column (the most decimals any value in it
+// has), not per value: SQLite drops trailing zeros, so 0.150 arrives as 0.15, and
+// comparing that value alone at two decimals would pair it with 0.146.
+// A column of whole numbers next to a column with decimals is compared at one
+// decimal, because SQLite returns 77.0 as 77.
+export function columnPlaces(values) {
+  return values.reduce((most, value) => (typeof value === 'number' ? Math.max(most, decimalPlaces(value)) : most), 0);
+}
+
+function placesBetween(expectedPlaces, generatedPlaces) {
+  if (expectedPlaces === 0 && generatedPlaces === 0) return 0;
+  if (expectedPlaces === 0 || generatedPlaces === 0) return 1;
+  return Math.min(expectedPlaces, generatedPlaces);
+}
+
+export function numbersMatchAtPlaces(first, second, places) {
+  return places === 0 ? first === second : roundTo(first, places) === roundTo(second, places);
+}
+
+// Two single values, each treated as its own column.
 export function numbersMatch(first, second) {
-  const firstWhole = Number.isInteger(first);
-  const secondWhole = Number.isInteger(second);
-  if (firstWhole && secondWhole) return first === second;
-  const places = firstWhole || secondWhole ? 1 : Math.min(decimalPlaces(first), decimalPlaces(second));
-  return roundTo(first, places) === roundTo(second, places);
+  return numbersMatchAtPlaces(first, second, placesBetween(decimalPlaces(first), decimalPlaces(second)));
 }
 
-// Expected AHT in seconds against a generated value in minutes.
-export function minutesMatch(expectedSeconds, generatedMinutes) {
-  const places = Math.max(1, decimalPlaces(generatedMinutes));
-  return roundTo(expectedSeconds / 60, places) === roundTo(generatedMinutes, places);
-}
-
-export function cellsMatch(expected, actual) {
+function equalNonNumbers(expected, actual) {
   if (expected === null || actual === null) return expected === actual;
-  if (typeof expected === 'number' && typeof actual === 'number') return numbersMatch(expected, actual);
   return typeof expected === 'string' && typeof actual === 'string' && expected.trim() === actual.trim();
 }
 
-function minutesCellsMatch(expected, actual) {
-  return typeof expected === 'number' && typeof actual === 'number' && minutesMatch(expected, actual);
+// Compares cells of one expected column with cells of one generated column.
+function cellMatcher(expectedValues, generatedValues) {
+  const places = placesBetween(columnPlaces(expectedValues), columnPlaces(generatedValues));
+  return (expected, actual) => (typeof expected === 'number' && typeof actual === 'number'
+    ? numbersMatchAtPlaces(expected, actual, places)
+    : equalNonNumbers(expected, actual));
+}
+
+// Expected AHT in seconds against a generated column in minutes.
+function minutesMatcher(generatedValues) {
+  const places = Math.max(1, columnPlaces(generatedValues));
+  return (expectedSeconds, generatedMinutes) => typeof expectedSeconds === 'number'
+    && typeof generatedMinutes === 'number'
+    && roundTo(expectedSeconds / 60, places) === roundTo(generatedMinutes, places);
+}
+
+export function minutesMatch(expectedSeconds, generatedMinutes) {
+  return minutesMatcher([generatedMinutes])(expectedSeconds, generatedMinutes);
+}
+
+export function cellsMatch(expected, actual) {
+  return cellMatcher([expected], [actual])(expected, actual);
 }
 
 // Both lists hold the same values, in any order.
@@ -72,26 +99,28 @@ function rowsMatch(expectedRows, actualRows, mapping, ordered) {
 // every row. Extra generated columns are fine.
 function findMapping(expectedRows, actualRows, options, ordered) {
   const expectedCount = expectedRows[0].length;
-  const options_ = [];
+  const candidatesByColumn = [];
   for (let expectedIndex = 0; expectedIndex < expectedCount; expectedIndex += 1) {
-    const matchers = [cellsMatch];
-    if (options.ahtUnit === expectedIndex) matchers.push(minutesCellsMatch);
+    const expectedValues = column(expectedRows, expectedIndex);
     const candidates = [];
     for (let generatedIndex = 0; generatedIndex < actualRows[0].length; generatedIndex += 1) {
+      const generatedValues = column(actualRows, generatedIndex);
+      const matchers = [cellMatcher(expectedValues, generatedValues)];
+      if (options.ahtUnit === expectedIndex) matchers.push(minutesMatcher(generatedValues));
       for (const match of matchers) {
-        if (sameValues(column(expectedRows, expectedIndex), column(actualRows, generatedIndex), match)) {
+        if (sameValues(expectedValues, generatedValues, match)) {
           candidates.push({ expectedIndex, generatedIndex, match });
         }
       }
     }
     if (candidates.length === 0) return { missingColumn: expectedIndex };
-    options_.push(candidates);
+    candidatesByColumn.push(candidates);
   }
 
   const chosen = [];
   const search = depth => {
-    if (depth === options_.length) return rowsMatch(expectedRows, actualRows, chosen, ordered);
-    for (const candidate of options_[depth]) {
+    if (depth === candidatesByColumn.length) return rowsMatch(expectedRows, actualRows, chosen, ordered);
+    for (const candidate of candidatesByColumn[depth]) {
       if (chosen.some(other => other.generatedIndex === candidate.generatedIndex)) continue;
       chosen.push(candidate);
       if (search(depth + 1)) return true;
@@ -132,4 +161,16 @@ export function compareResults(expected, generated, options = {}) {
     return { pass: false, reason: 'right rows, wrong order' };
   }
   return { pass: false, reason: options.rank ? 'the first row is not the expected row' : 'the columns match one by one, but not row by row' };
+}
+
+// A question can list several accepted SQL versions (for example a month as a
+// number, a name or YYYY-MM). It passes if any one of them matches.
+export function compareAgainstAny(expectedResults, generated, options = {}) {
+  let first;
+  for (const expected of expectedResults) {
+    const outcome = compareResults(expected, generated, options);
+    if (outcome.pass) return outcome;
+    first ??= outcome;
+  }
+  return first;
 }

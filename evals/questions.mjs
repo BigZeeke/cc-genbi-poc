@@ -7,6 +7,8 @@
 //                     ranked list is accepted when its first row is that row
 //         ahtUnit   - index of the AHT column, for questions that don't state a unit;
 //                     the generated answer may give it in minutes
+//         alternativeSql - other accepted versions of expectedSql (a different way to label
+//                     the period); the question passes if any one version matches
 //         knownAnswer - the rows the hand-written SQL must return (extras only)
 
 const FACT_DATE = 'fact_interactions f JOIN dim_date d ON f.date_key = d.date_key';
@@ -26,10 +28,14 @@ export const QUESTIONS = [
     expectedSql: `SELECT g.region, ${FCR} AS fcr_pct FROM ${FACT_GEO_DATE} WHERE d.year = 2025 GROUP BY g.region ORDER BY SUM(f.fcr_flag) * 1.0 / COUNT(*) DESC LIMIT 1`,
   },
   {
-    id: 'S02', source: 'sample', ordered: true, ahtUnit: 0,
+    id: 'S02', source: 'sample', ordered: true, ahtUnit: 1,
     question: 'Show me AHT trends by month for 2025',
-    note: 'Month labels are not compared; the 12 values must be in month order.',
-    expectedSql: `SELECT ${AHT} AS aht_sec FROM ${FACT_DATE} WHERE d.year = 2025 GROUP BY d.month ORDER BY d.month`,
+    note: 'The month may be a number, a name or YYYY-MM, in month order.',
+    expectedSql: `SELECT d.month, ${AHT} AS aht_sec FROM ${FACT_DATE} WHERE d.year = 2025 GROUP BY d.month ORDER BY d.month`,
+    alternativeSql: [
+      `SELECT d.month_name, ${AHT} AS aht_sec FROM ${FACT_DATE} WHERE d.year = 2025 GROUP BY d.month, d.month_name ORDER BY d.month`,
+      `SELECT strftime('%Y-%m', d.full_date) AS month, ${AHT} AS aht_sec FROM ${FACT_DATE} WHERE d.year = 2025 GROUP BY strftime('%Y-%m', d.full_date) ORDER BY 1`,
+    ],
   },
   {
     id: 'S03', source: 'sample',
@@ -75,8 +81,13 @@ export const QUESTIONS = [
   {
     id: 'S10', source: 'sample',
     question: 'Show quarterly sentiment trends by channel type',
-    note: 'Channel type by quarter across 2024-2025 (24 rows). Only channel type and sentiment are compared, so any quarter label works. A by-month answer has 72 rows and will not match.',
-    expectedSql: 'SELECT c.channel_type, ROUND(AVG(f.sentiment_score), 3) AS sentiment FROM fact_interactions f JOIN dim_date d ON f.date_key = d.date_key JOIN dim_channel c ON f.channel_key = c.channel_key GROUP BY c.channel_type, d.year, d.quarter ORDER BY c.channel_type, d.year, d.quarter',
+    note: 'Channel type by quarter across 2024-2025 (24 rows). The period may be year and quarter columns, or a label such as 2024-Q1, 2024 Q1 or Q1 2024. A by-month answer has 72 rows and will not match.',
+    expectedSql: `SELECT d.year, d.quarter, c.channel_type, ROUND(AVG(f.sentiment_score), 3) AS sentiment FROM ${FACT_DATE} JOIN dim_channel c ON f.channel_key = c.channel_key GROUP BY d.year, d.quarter, c.channel_type`,
+    alternativeSql: [
+      `SELECT d.year || '-Q' || d.quarter AS period, c.channel_type, ROUND(AVG(f.sentiment_score), 3) AS sentiment FROM ${FACT_DATE} JOIN dim_channel c ON f.channel_key = c.channel_key GROUP BY d.year, d.quarter, c.channel_type`,
+      `SELECT d.year || ' Q' || d.quarter AS period, c.channel_type, ROUND(AVG(f.sentiment_score), 3) AS sentiment FROM ${FACT_DATE} JOIN dim_channel c ON f.channel_key = c.channel_key GROUP BY d.year, d.quarter, c.channel_type`,
+      `SELECT 'Q' || d.quarter || ' ' || d.year AS period, c.channel_type, ROUND(AVG(f.sentiment_score), 3) AS sentiment FROM ${FACT_DATE} JOIN dim_channel c ON f.channel_key = c.channel_key GROUP BY d.year, d.quarter, c.channel_type`,
+    ],
   },
   {
     id: 'S11', source: 'sample', rank: true,

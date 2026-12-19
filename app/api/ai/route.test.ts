@@ -318,6 +318,16 @@ describe('POST /api/ai: model requests', () => {
   });
 });
 
+describe('POST /api/ai: suggestions prompt', () => {
+  it('sends the self-contained follow-up rules', async () => {
+    await POST(makeRequest(bodyFor('suggestions')));
+    const { system } = mocks.createMessage.mock.calls[0][0];
+    expect(system).toContain('must make sense alone');
+    expect(system).toContain('Do not ask about time of day, individual customers, or any date after 2025');
+    expect(system).toContain('Net Promoter Score');
+  });
+});
+
 describe('POST /api/ai: reading the answer', () => {
   it.each([
     ['sql', 'SELECT 1', { sql: 'SELECT 1' }],
