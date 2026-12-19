@@ -1,17 +1,40 @@
 import Database from 'better-sqlite3';
-import { mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { mkdirSync, renameSync, rmSync } from 'fs';
+import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DB_DIR = join(__dirname, 'public');
-const DB_PATH = join(DB_DIR, 'cc_mart.db');
+const DB_PATH = resolve(process.argv[2] ?? join(__dirname, 'public', 'cc_mart.db'));
+// Build into a temp file and rename at the end, so a failed build never
+// replaces the existing database.
+const TEMP_PATH = `${DB_PATH}.tmp-${process.pid}`;
 
-mkdirSync(DB_DIR, { recursive: true });
-const db = new Database(DB_PATH);
+// Small fixed-seed generator (mulberry32) so every build produces the same data.
+function createRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const random = createRandom(20240101);
 
-// ── ENABLE WAL FOR PERFORMANCE ──────────────────────────────
-db.pragma('journal_mode = WAL');
+function removeTempFiles() {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(`${TEMP_PATH}${suffix}`, { force: true });
+}
+
+// Also covers errors thrown mid-build; after a successful rename there is nothing to remove.
+process.on('exit', removeTempFiles);
+
+mkdirSync(dirname(DB_PATH), { recursive: true });
+removeTempFiles();
+const db = new Database(TEMP_PATH);
+
+// Rollback journal (not WAL) so the finished file needs no -wal/-shm companions.
+db.pragma('journal_mode = DELETE');
 
 // ════════════════════════════════════════════════════════════
 //  SCHEMA — Star Schema Data Mart
@@ -197,11 +220,8 @@ const SUPERVISORS  = ['Maria Chen', 'James Okafor', 'Priya Nair', 'Carlos Reyes'
 // ════════════════════════════════════════════════════════════
 //  INSERT DIMENSIONS
 // ════════════════════════════════════════════════════════════
-const insertGeo = db.prepare(`
-  INSERT INTO dim_geography (country, region, state_province, city, site_name, timezone, language)
-  VALUES (@country, @region, @state, @city, @site, @tz, @lang)
-`);
-for (const g of GEOGRAPHIES) db.prepare(`INSERT INTO dim_geography (country,region,state_province,city,site_name,timezone,language) VALUES (?,?,?,?,?,?,?)`).run(g.country,g.region,g.state,g.city,g.site,g.tz,g.lang);
+const insertGeography = db.prepare(`INSERT INTO dim_geography (country,region,state_province,city,site_name,timezone,language) VALUES (?,?,?,?,?,?,?)`);
+for (const g of GEOGRAPHIES) insertGeography.run(g.country,g.region,g.state,g.city,g.site,g.tz,g.lang);
 
 const insertChannel = db.prepare(`INSERT INTO dim_channel (channel_name, channel_type) VALUES (?,?)`);
 for (const c of CHANNELS) insertChannel.run(c.name, c.type);
@@ -216,16 +236,19 @@ const insertDate = db.prepare(`
 `);
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAY_NAMES   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-const start = new Date('2024-01-01');
-const end   = new Date('2025-12-31');
-for (let d = new Date(start); d <= end; d.setDate(d.getDate()+1)) {
-  const key = parseInt(d.toISOString().slice(0,10).replace(/-/g,''));
+// UTC methods throughout: local-time getters shift or skip days around DST changes.
+const start = new Date(Date.UTC(2024, 0, 1));
+const end   = new Date(Date.UTC(2025, 11, 31));
+for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate()+1)) {
+  const isoDate = d.toISOString().slice(0,10);
+  const key = parseInt(isoDate.replace(/-/g,''));
+  const weekday = d.getUTCDay();
   insertDate.run(
-    key, d.toISOString().slice(0,10),
-    d.getFullYear(), Math.ceil((d.getMonth()+1)/3),
-    d.getMonth()+1, MONTH_NAMES[d.getMonth()],
-    Math.ceil(d.getDate()/7), d.getDay(), DAY_NAMES[d.getDay()],
-    (d.getDay()===0||d.getDay()===6)?1:0
+    key, isoDate,
+    d.getUTCFullYear(), Math.ceil((d.getUTCMonth()+1)/3),
+    d.getUTCMonth()+1, MONTH_NAMES[d.getUTCMonth()],
+    Math.ceil(d.getUTCDate()/7), weekday, DAY_NAMES[weekday],
+    (weekday===0||weekday===6)?1:0
   );
 }
 
@@ -241,14 +264,14 @@ let agentCounter = 1;
 for (const geo of geoRows) {
   for (let i = 0; i < 12; i++) {
     const fn = FIRST[i % FIRST.length];
-    const ln = LAST[Math.floor(Math.random()*LAST.length)];
+    const ln = LAST[Math.floor(random()*LAST.length)];
     insertAgent.run(
       `AGT-${String(agentCounter).padStart(4,'0')}`,
       `${fn} ${ln}`,
       `Team ${String.fromCharCode(65+Math.floor(i/4))}`,
-      SUPERVISORS[Math.floor(Math.random()*SUPERVISORS.length)],
-      TENURE_BANDS[Math.floor(Math.random()*TENURE_BANDS.length)],
-      SKILL_LEVELS[Math.floor(Math.random()*SKILL_LEVELS.length)],
+      SUPERVISORS[Math.floor(random()*SUPERVISORS.length)],
+      TENURE_BANDS[Math.floor(random()*TENURE_BANDS.length)],
+      SKILL_LEVELS[Math.floor(random()*SKILL_LEVELS.length)],
       geo.geo_key
     );
     agentCounter++;
@@ -283,7 +306,7 @@ const SITE_PROFILES = {
   'BOG-01': { aht:0.9, fcr:0.93,csat:0.95,cost:0.6 },
 };
 
-function rand(min, max) { return Math.random()*(max-min)+min; }
+function rand(min, max) { return random()*(max-min)+min; }
 function randInt(min, max) { return Math.floor(rand(min,max+1)); }
 function clamp(v,min,max) { return Math.max(min,Math.min(max,v)); }
 function profile(siteMap, agentGeoKey) {
@@ -325,11 +348,11 @@ for (const dk of dateKeys) {
     const aht     = talk + hold + acw;
 
     const fcrBase = 0.78 * p.fcr;
-    const fcr     = Math.random() < clamp(fcrBase,0,1) ? 1 : 0;
-    const xfer    = Math.random() < 0.12 ? 1 : 0;
-    const esc     = Math.random() < 0.05 ? 1 : 0;
-    const aband   = Math.random() < 0.08 ? 1 : 0;
-    const repeat  = fcr===0 && Math.random()<0.3 ? 1 : 0;
+    const fcr     = random() < clamp(fcrBase,0,1) ? 1 : 0;
+    const xfer    = random() < 0.12 ? 1 : 0;
+    const esc     = random() < 0.05 ? 1 : 0;
+    const aband   = random() < 0.08 ? 1 : 0;
+    const repeat  = fcr===0 && random()<0.3 ? 1 : 0;
 
     const csatBase= 3.9 * p.csat;
     const csat    = aband ? null : clamp(+(rand(-0.4,0.4)+csatBase).toFixed(1),1,5);
@@ -339,7 +362,7 @@ for (const dk of dateKeys) {
     const sent    = clamp(+(rand(-0.3,0.8)*p.csat-0.1).toFixed(3),-1,1);
 
     const cost    = clamp(+(rand(2.5,8.5)*p.cost*(aht/300)).toFixed(2),0.5,25);
-    const sla     = wait <= 30 ? 1 : (Math.random()<0.7?1:0);
+    const sla     = wait <= 30 ? 1 : (random()<0.7?1:0);
     const occ     = clamp(+(rand(72,92)).toFixed(1),0,100);
     const adh     = clamp(+(rand(85,98)).toFixed(1),0,100);
 
@@ -356,5 +379,13 @@ for (const dk of dateKeys) {
 }
 
 console.log(`✓ Seeded ${total.toLocaleString()} interactions across ${dateKeys.length} days`);
-console.log(`✓ Database written to: ${DB_PATH}`);
 db.close();
+try {
+  renameSync(TEMP_PATH, DB_PATH);
+} catch (error) {
+  removeTempFiles();
+  throw error;
+}
+// Stale WAL files from an older build would be read against the new file.
+for (const suffix of ['-wal', '-shm']) rmSync(`${DB_PATH}${suffix}`, { force: true });
+console.log(`✓ Database written to: ${DB_PATH}`);

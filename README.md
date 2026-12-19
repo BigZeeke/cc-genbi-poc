@@ -56,11 +56,11 @@ One-click scorecards sliced by Region, Country, State/Province, or Channel. Ever
 | Suggestions | Context-aware follow-up question generation              |
 
 **Data Mart Schema:**
-fact_interactions (116K rows · 729 days)
+fact_interactions (117K rows · 731 days)
 ├── dim_geography (16 sites · 4 regions)
 ├── dim_agent (192 agents)
 ├── dim_channel (6 channels)
-├── dim_date (729 days)
+├── dim_date (731 days)
 └── dim_queue (6 queues)
 v_kpi_by_geo_date (pre-aggregated KPI view)
 
