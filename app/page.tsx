@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getDB, runQuery, formatValue } from '@/lib/db';
 import type { Database } from 'sql.js';
-import { SUGGESTED_QUESTIONS, METRIC_CATALOG } from '@/lib/schema';
+import { SUGGESTED_QUESTIONS } from '@/lib/schema';
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis,
   Tooltip, ResponsiveContainer, CartesianGrid, Legend
@@ -27,6 +27,55 @@ interface KPIData {
   transfer_pct: number;
 }
 
+interface TrendRow {
+  month_name: string;
+  month: number;
+  fcr: number;
+  csat: number;
+  sla: number;
+  aht_min: number;
+}
+
+interface RegionRow {
+  region: string;
+  fcr: number;
+  csat: number;
+  abandonment: number;
+  cost: number;
+  volume: number;
+}
+
+interface DrillRow {
+  dimension: string;
+  volume: number;
+  fcr: number;
+  csat: number;
+  aht_sec: number;
+  sla: number;
+  abandonment: number;
+  occupancy: number;
+  cost: number;
+  qa: number;
+  nps: number;
+}
+
+interface QueryResults {
+  columns: string[];
+  rows: Record<string, unknown>[];
+}
+
+interface TooltipEntry {
+  name?: string;
+  value?: number | string;
+  color?: string;
+}
+
+interface CustomTooltipProps {
+  active?: boolean;
+  payload?: TooltipEntry[];
+  label?: string | number;
+}
+
 const C = {
   bgBase:       '#080b0f',
   bgSurface:    '#0e1318',
@@ -48,7 +97,7 @@ const FONT_DISPLAY = "'Syne', sans-serif";
 const FONT_MONO    = "'DM Mono', monospace";
 const FONT_BODY    = "'Inter', sans-serif";
 
-const CustomTooltip = ({ active, payload, label }: any) => {
+const CustomTooltip = ({ active, payload, label }: CustomTooltipProps) => {
   if (!active || !payload?.length) return null;
   return (
     <div style={{
@@ -56,7 +105,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
       borderRadius: 6, padding: '10px 14px', fontSize: 13, fontFamily: FONT_MONO,
     }}>
       <div style={{ color: C.textMuted, marginBottom: 6 }}>{label}</div>
-      {payload.map((p: any, i: number) => (
+      {payload.map((p, i) => (
         <div key={i} style={{ color: p.color, marginBottom: 2 }}>
           {p.name}: <strong>{typeof p.value === 'number' ? p.value.toFixed(1) : p.value}</strong>
         </div>
@@ -92,19 +141,19 @@ export default function Home() {
   const [mode, setMode]       = useState<Mode>('dashboard');
 
   const [kpis, setKpis]           = useState<Partial<KPIData>>({});
-  const [trendData, setTrendData] = useState<any[]>([]);
-  const [regionData, setRegionData] = useState<any[]>([]);
+  const [trendData, setTrendData] = useState<TrendRow[]>([]);
+  const [regionData, setRegionData] = useState<RegionRow[]>([]);
 
   const [question, setQuestion]     = useState('');
   const [aiLoading, setAiLoading]   = useState(false);
   const [generatedSQL, setGeneratedSQL] = useState('');
-  const [queryResults, setQueryResults] = useState<{ columns: string[]; rows: any[] } | null>(null);
+  const [queryResults, setQueryResults] = useState<QueryResults | null>(null);
   const [narrative, setNarrative]   = useState('');
 const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.slice(0, 10));  const [sqlVisible, setSqlVisible] = useState(false);
   const [queryError, setQueryError] = useState('');
 
   const [sliceDim, setSliceDim]   = useState<SliceDimension>('region');
-  const [drillData, setDrillData] = useState<any[]>([]);
+  const [drillData, setDrillData] = useState<DrillRow[]>([]);
 
   useEffect(() => {
     getDB().then(database => { setDb(database); setDbLoading(false); })
@@ -142,7 +191,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
         FROM v_kpi_by_geo_date WHERE year=2025
         GROUP BY month, month_name ORDER BY month
       `);
-      setTrendData(rows);
+      setTrendData(rows as unknown as TrendRow[]);
     } catch(e) { console.error(e); }
 
     try {
@@ -156,7 +205,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
         FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
         GROUP BY region ORDER BY volume DESC
       `);
-      setRegionData(rows);
+      setRegionData(rows as unknown as RegionRow[]);
     } catch(e) { console.error(e); }
   }, [db]);
 
@@ -178,7 +227,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
         FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
         GROUP BY ${sliceDim} ORDER BY volume DESC
       `);
-      setDrillData(rows);
+      setDrillData(rows as unknown as DrillRow[]);
     } catch(e) { console.error(e); }
   }, [db, mode, sliceDim]);
 
