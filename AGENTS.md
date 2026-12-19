@@ -39,6 +39,6 @@ CI runs lint, type check, tests, build, and a secret scan on every pull request.
 - Never commit secrets, API keys, or `.env*` files. `ANTHROPIC_API_KEY` goes in `.env.local` only.
 - CI must not use a real API key. The build does not need one.
 - Do not log secrets or full user data.
-- Model-generated SQL must be SELECT only. This is a rule to follow. The code does not enforce it yet; issue #5 adds that check.
+- Model-generated SQL must be SELECT only. This is a rule to follow. The code does not enforce it yet; a later issue, 'Protect the AI endpoint', adds that check.
 - Pin every GitHub Action to a full commit SHA.
 - Never push to `main`. Work on a branch and open a pull request.
