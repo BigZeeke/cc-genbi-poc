@@ -16,10 +16,18 @@ function normalizeIpv6(address: string): string {
   return groups.slice(0, 4).map(group => group.padStart(4, '0')).join(':') + '::/64';
 }
 
+// Only Vercel's edge sets x-vercel-forwarded-for and drops client-supplied values.
+// Anywhere else (local server, "development" from `vercel env pull`) a caller could
+// send any value and dodge the limit, so everyone shares one bucket there.
+// Needs "Enable access to System Environment Variables" so VERCEL_ENV is set.
+function isTrustedVercelEnvironment(): boolean {
+  const environment = process.env.VERCEL_ENV;
+  return environment === 'production' || environment === 'preview';
+}
+
 export function getClientAddress(headers: Headers): string {
-  // Vercel sets x-vercel-forwarded-for itself and drops client-supplied values.
-  const raw = headers.get('x-vercel-forwarded-for') ?? headers.get('x-forwarded-for');
-  const first = raw?.split(',')[0]?.trim().toLowerCase();
+  if (!isTrustedVercelEnvironment()) return 'unknown';
+  const first = headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim().toLowerCase();
   if (!first) return 'unknown';
   return first.includes(':') ? normalizeIpv6(first) : first;
 }
