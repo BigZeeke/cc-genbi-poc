@@ -1,18 +1,52 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { SCHEMA_CONTEXT } from '@/lib/schema';
+import { getVisitorKey } from '@/lib/client-identity';
+import { checkAiRateLimits } from '@/lib/rate-limit';
+import { parseAiRequest } from '@/lib/request-validation';
+import { isSingleSelectQuery } from '@/lib/sql-guard';
 import { NextRequest, NextResponse } from 'next/server';
 
 const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 
+function limitResponse(message: string, retryAfterSeconds: number) {
+  return NextResponse.json(
+    { error: message },
+    { status: 429, headers: { 'Retry-After': String(retryAfterSeconds) } },
+  );
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { question, mode, results } = body;
+    // Order matters: invalid requests and blocked visitors must not use the site limit.
+    const parsed = await parseAiRequest(req);
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+    }
+    const { question, mode, results } = parsed.body;
 
-    if (!question || typeof question !== 'string') {
-      return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+    const unavailable = () => NextResponse.json(
+      { error: 'The AI assistant is temporarily unavailable. Please try again in a few minutes.' },
+      { status: 503 },
+    );
+
+    const visitorKey = getVisitorKey(req.headers);
+    if (!visitorKey.ok) return unavailable();
+
+    const decision = await checkAiRateLimits(visitorKey.key);
+    if (decision.status === 'unavailable') return unavailable();
+    if (decision.status === 'visitor_limited') {
+      return limitResponse(
+        "You've reached the hourly limit for AI questions.",
+        decision.retryAfterSeconds,
+      );
+    }
+    if (decision.status === 'site_limited') {
+      return limitResponse(
+        'The demo has reached its daily limit for AI questions.',
+        decision.retryAfterSeconds,
+      );
     }
 
     // ── MODE 1: Generate SQL ──────────────────────────────
@@ -31,6 +65,13 @@ export async function POST(req: NextRequest) {
         ? response.content[0].text.trim().replace(/```sql|```/g, '').trim()
         : '';
 
+      if (!isSingleSelectQuery(sql)) {
+        return NextResponse.json(
+          { error: "The assistant produced a query that can't be run safely. Try rephrasing your question." },
+          { status: 422 },
+        );
+      }
+
       return NextResponse.json({ sql });
     }
 
@@ -47,7 +88,7 @@ Tone: executive briefing, confident, direct.`,
         messages: [{
           role: 'user',
           content: `Question: "${question}"
-Results: ${JSON.stringify((results ?? []).slice(0, 20))}
+Results: ${JSON.stringify(results)}
 Provide a 2-3 sentence analytical interpretation.`,
         }],
       });
