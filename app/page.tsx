@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getDB, runQuery, formatValue } from '@/lib/db';
 import type { Database } from 'sql.js';
 import { SUGGESTED_QUESTIONS } from '@/lib/schema';
@@ -140,10 +140,6 @@ export default function Home() {
   const [dbLoading, setDbLoading] = useState(true);
   const [mode, setMode]       = useState<Mode>('dashboard');
 
-  const [kpis, setKpis]           = useState<Partial<KPIData>>({});
-  const [trendData, setTrendData] = useState<TrendRow[]>([]);
-  const [regionData, setRegionData] = useState<RegionRow[]>([]);
-
   const [question, setQuestion]     = useState('');
   const [aiLoading, setAiLoading]   = useState(false);
   const [generatedSQL, setGeneratedSQL] = useState('');
@@ -153,15 +149,14 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
   const [queryError, setQueryError] = useState('');
 
   const [sliceDim, setSliceDim]   = useState<SliceDimension>('region');
-  const [drillData, setDrillData] = useState<DrillRow[]>([]);
 
   useEffect(() => {
     getDB().then(database => { setDb(database); setDbLoading(false); })
            .catch(() => setDbLoading(false));
   }, []);
 
-  useEffect(() => {
-    if (!db) return;
+  const kpis = useMemo<Partial<KPIData>>(() => {
+    if (!db) return {};
     try {
       const { rows } = runQuery(db, `
         SELECT SUM(total_contacts) AS total_contacts,
@@ -178,9 +173,13 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
           ROUND(AVG(transfer_pct),1) AS transfer_pct
         FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
       `);
-      if (rows[0]) setKpis(rows[0] as Partial<KPIData>);
+      if (rows[0]) return rows[0] as Partial<KPIData>;
     } catch(e) { console.error(e); }
+    return {};
+  }, [db]);
 
+  const trendData = useMemo<TrendRow[]>(() => {
+    if (!db) return [];
     try {
       const { rows } = runQuery(db, `
         SELECT month_name, month,
@@ -191,9 +190,13 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
         FROM v_kpi_by_geo_date WHERE year=2025
         GROUP BY month, month_name ORDER BY month
       `);
-      setTrendData(rows as unknown as TrendRow[]);
+      return rows as unknown as TrendRow[];
     } catch(e) { console.error(e); }
+    return [];
+  }, [db]);
 
+  const regionData = useMemo<RegionRow[]>(() => {
+    if (!db) return [];
     try {
       const { rows } = runQuery(db, `
         SELECT region,
@@ -205,12 +208,13 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
         FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
         GROUP BY region ORDER BY volume DESC
       `);
-      setRegionData(rows as unknown as RegionRow[]);
+      return rows as unknown as RegionRow[];
     } catch(e) { console.error(e); }
+    return [];
   }, [db]);
 
-  useEffect(() => {
-    if (!db || mode !== 'drill') return;
+  const drillData = useMemo<DrillRow[]>(() => {
+    if (!db || mode !== 'drill') return [];
     try {
       const { rows } = runQuery(db, `
         SELECT ${sliceDim} AS dimension,
@@ -227,8 +231,9 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
         FROM v_kpi_by_geo_date WHERE full_date >= '2025-01-01'
         GROUP BY ${sliceDim} ORDER BY volume DESC
       `);
-      setDrillData(rows as unknown as DrillRow[]);
+      return rows as unknown as DrillRow[];
     } catch(e) { console.error(e); }
+    return [];
   }, [db, mode, sliceDim]);
 
   const handleAIQuery = useCallback(async (q: string) => {
