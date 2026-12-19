@@ -27,6 +27,14 @@ interface KPIData {
   transfer_pct: number;
 }
 
+interface DatabaseCounts {
+  interactions: number;
+  sites: number;
+  agents: number;
+  dates: number;
+  regions: number;
+}
+
 interface TrendRow {
   month_name: string;
   month: number;
@@ -178,6 +186,26 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
     return {};
   }, [db]);
 
+  const databaseCounts = useMemo<DatabaseCounts | null>(() => {
+    if (!db) return null;
+    try {
+      const { rows } = runQuery(db, `
+        SELECT
+          (SELECT COUNT(*) FROM fact_interactions) AS interactions,
+          (SELECT COUNT(*) FROM dim_geography) AS sites,
+          (SELECT COUNT(*) FROM dim_agent) AS agents,
+          (SELECT COUNT(*) FROM dim_date) AS dates,
+          (SELECT COUNT(DISTINCT region) FROM dim_geography) AS regions
+      `);
+      if (rows[0]) return rows[0] as unknown as DatabaseCounts;
+    } catch(e) { console.error(e); }
+    return null;
+  }, [db]);
+
+  // Nearest thousand, so the header, sidebar and README agree.
+  const interactionsLabel = databaseCounts
+    ? `${Math.round(databaseCounts.interactions / 1000)}K` : '—';
+
   const trendData = useMemo<TrendRow[]>(() => {
     if (!db) return [];
     try {
@@ -320,7 +348,7 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
             ● LIVE
           </span>
           <span style={{ fontSize: 12, color: C.textMuted, fontFamily: FONT_MONO }}>
-            116K interactions · 16 sites · 4 regions
+            {interactionsLabel} interactions · {databaseCounts?.sites ?? '—'} sites · {databaseCounts?.regions ?? '—'} regions
           </span>
         </div>
       </div>
@@ -364,8 +392,8 @@ const [suggestions, setSuggestions] = useState<string[]>(SUGGESTED_QUESTIONS.sli
             fontSize: 12, color: C.textSecondary, marginBottom: 8 }}>
             <span style={{ color: C.good }}>●</span> cc_mart.db
           </div>
-          {[['fact_interactions','116K'],['dim_geography','16'],
-            ['dim_agent','192'],['dim_date','729']].map(([t,n]) => (
+          {[['fact_interactions', interactionsLabel],['dim_geography', String(databaseCounts?.sites ?? '—')],
+            ['dim_agent', String(databaseCounts?.agents ?? '—')],['dim_date', String(databaseCounts?.dates ?? '—')]].map(([t,n]) => (
             <div key={t} style={{ display: 'flex', justifyContent: 'space-between',
               fontSize: 11, color: C.textMuted, padding: '3px 0', fontFamily: FONT_MONO }}>
               <span>{t}</span>
